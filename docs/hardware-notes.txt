@@ -1,0 +1,50 @@
+LCD Screen:
+
+I2C Connection
+4 - wire
+	+/- power
+	2 data wires
+
+screen bezel
+	40mm x 97mm
+
+hole spacing:
+	93mm x 55mm
+	rectangle to center of holes
+
+
+RFID Reader: RFID-RC522
+	SDA
+	SCK
+	MOSI
+	MI
+
+	GND
+	RST
+	3.3V
+
+RGB Led:
+	R
+	G
+	B
+	Gnd
+
+Encoder:
+5 Wires
+	positive
+	negative
+	clk
+	dt
+	sw
+
+
+Pico:
+Pi pico 2020
+
+
+6x Buttons:
+
+
+
+
+order USB Power bank
