@@ -18,6 +18,8 @@
         "player.py",
         "powerups.py",
         "interface.py",
+        "rfid.py",
+        "encoder.py",
         "main.py",
         ":",
         "+",

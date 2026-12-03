@@ -20,6 +20,9 @@ class Checks(unittest.TestCase):
         
             def read(self):
                 return next(self.keys)
+
+            def read_event(self, reader):
+                return self.read()
         
             def done(self):
                 assert next(self.keys, None) is None
@@ -28,7 +31,7 @@ class Checks(unittest.TestCase):
         # Full two-player game: all-in winner, eliminated opponent, results and end.
         for outcomes, expected_winner in (([True, False, False, False], 1),
                                           ([False, False, False, False], None)):
-            ui = ScriptedUI(['1', 'n', 'n', 'n',
+            ui = ScriptedUI(['1', '1', 'n', 'n', 'n', 'n',
                              'n', '1', '3', 'n', 'n', 'n',
                              'n', '2', '3', 'n', 'n', 'n', 'n', 'n', 'n'])
             with patch('game.roll_results', return_value=outcomes):

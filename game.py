@@ -15,7 +15,7 @@ class Game:
         self.winners = None
 
     def add_player(self, rfid):
-        if self.phase != "SETUP":
+        if self.phase != "SETUP" or len(self.players) >= 6:
             return None
 
         # Prevent duplicate RFID registrations
@@ -27,6 +27,17 @@ class Game:
 
         self.players.append(player)
         return player
+
+    def can_reopen_registration(self):
+        return (self.round == 1 and self.phase in ('HINT', 'BETTING')
+                and not any(p.submitted or any(p.bets) for p in self.players))
+
+    def reopen_registration(self):
+        if not self.can_reopen_registration():
+            return False
+        self.phase = 'SETUP'
+        self.round = 0
+        return True
 
     def get_player(self, rfid):
         for player in self.players:
