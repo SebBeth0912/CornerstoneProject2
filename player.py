@@ -20,7 +20,7 @@ class Player:
         if team < 0 or team > 3 or amount < 0:
             return False
 
-        # Replace this team's old bet when checking the total.
+        # Replace this team's old bet when checking the total
         total = sum(self.bets) - self.bets[team] + amount
         if total > self.balance:
             return False
@@ -50,7 +50,7 @@ class Player:
         return True
 
     def apply_results(self, winners):
-        # Bets are not deducted earlier. Only the profit or loss is added here.
+        # Bets are not deducted earlier. Only the profit or loss is added here
         for team in range(4):
             if winners[team]:
                 self.balance += self.bets[team]

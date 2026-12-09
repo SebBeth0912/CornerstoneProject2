@@ -1,9 +1,9 @@
 import random
 
-# Each hint has four lines, with no more than 20 characters per line.
-# Win chances are in TEAM_NAMES order: Tigers, Sharks, Eagles, Bulls.
-# Use percentages from 0 (always loses) to 100 (always wins).
-# These are fictional game scenarios, not real sports predictions.
+# Each hint has four lines, with no more than 20 characters per line
+# Win chances are in TEAM_NAMES order: Tigers, Sharks, Eagles, Bulls
+# Use percentages from 0 (always loses) to 100 (always wins)
+# These are fictional game scenarios, not real sports predictions
 EVENTS = [
     {"hint": ["Tigers in top form.", "Sharks skip training",
               "Eagles well rested.", "Bulls face rivals."],
@@ -39,7 +39,7 @@ class EventDeck:
         self.remaining = []
 
     def next_event(self):
-        # Use every scenario once before refilling the deck.
+        # Use every scenario once before refilling the deck
         if len(self.remaining) == 0:
             self.remaining = list(EVENTS)
         event = random.choice(self.remaining)

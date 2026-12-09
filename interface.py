@@ -1,8 +1,8 @@
-"""Playable console and Pico panel interface."""
+# Screens and controls for the computer and Pico
 import config
 from game import Game
 
-# All hardware pins and bus settings are in config.py.
+# All hardware pins and bus settings are in config.py
 
 
 
@@ -55,24 +55,30 @@ class Panel:
         if self.has_encoder:
             pins += (config.ENCODER_CLK_GPIO, config.ENCODER_DT_GPIO, config.ENCODER_SW_GPIO)
             button_pins += (config.ENCODER_SW_GPIO,)
-        if any(type(p) is not int or not 0 <= p <= 28 for p in pins):
-            raise ValueError('Set valid LCD, button and encoder GP numbers in config.py')
+        for pin in pins:
+            if type(pin) is not int or not 0 <= pin <= 28:
+                raise ValueError('Set valid LCD, button and encoder GP numbers in config.py')
         if len(set(pins)) != len(pins):
             raise ValueError('Each LCD/button/encoder GPIO must be different')
         if config.USE_RFID:
             rfid_pins = (config.RFID_SCK_GPIO, config.RFID_MOSI_GPIO,
                          config.RFID_MISO_GPIO, config.RFID_CS_GPIO, config.RFID_RST_GPIO)
-            if any(p in rfid_pins for p in pins):
-                raise ValueError('Panel and RFID GPIO assignments overlap')
+            for pin in pins:
+                if pin in rfid_pins:
+                    raise ValueError('Panel and RFID GPIO assignments overlap')
         self.sleep = sleep_ms
-        options = dict(sda=Pin(config.LCD_SDA_GPIO),
-                       scl=Pin(config.LCD_SCL_GPIO), freq=100000)
-        self.i2c = (SoftI2C(**options) if config.LCD_I2C_BUS is None
-                    else I2C(config.LCD_I2C_BUS, **options))
+        sda = Pin(config.LCD_SDA_GPIO)
+        scl = Pin(config.LCD_SCL_GPIO)
+        if config.LCD_I2C_BUS is None:
+            self.i2c = SoftI2C(sda=sda, scl=scl, freq=100000)
+        else:
+            self.i2c = I2C(config.LCD_I2C_BUS, sda=sda, scl=scl, freq=100000)
         if config.LCD_ADDRESS not in self.i2c.scan():
             raise ValueError('LCD not found; check address and wiring')
-        self.buttons = [Pin(p, Pin.IN, Pin.PULL_UP) for p in button_pins]
-        # HD44780 / PCF8574: RS=P0, E=P2, backlight=P3, D4-D7=P4-P7.
+        self.buttons = []
+        for pin in button_pins:
+            self.buttons.append(Pin(pin, Pin.IN, Pin.PULL_UP))
+        # HD44780 / PCF8574: RS=P0, E=P2, backlight=P3, D4-D7=P4-P7
         sleep_ms(50)
         for nibble in (0x30, 0x30, 0x30, 0x20):
             self.pulse(nibble)
@@ -95,7 +101,9 @@ class Panel:
 
     def show(self, *lines):
         for row, position in enumerate((0x00, 0x40, 0x14, 0x54)):
-            line = lines[row] if row < len(lines) else ''
+            line = ''
+            if row < len(lines):
+                line = lines[row]
             line = (line + ' ' * 20)[:20]
             if self.rows[row] == line:
                 continue
@@ -119,12 +127,15 @@ class Panel:
         if self.encoder and not rotation:
             self.encoder.clear()
         while True:
-            pressed = [i for i, button in enumerate(self.buttons) if button.value() == 0]
+            pressed = []
+            for i, button in enumerate(self.buttons):
+                if button.value() == 0:
+                    pressed.append(i)
             if len(pressed) == 1:
                 self.sleep(25)
                 index = pressed[0]
                 if self.buttons[index].value() == 0:
-                    # Require a stable release so holding a button cannot repeat.
+                    # Require a stable release so holding a button cannot repeat
                     while True:
                         while any(button.value() == 0 for button in self.buttons):
                             self.sleep(5)
@@ -138,7 +149,7 @@ class Panel:
                 if rotation and steps:
                     return steps
             # Keep removal detection alive on menu pages too. Only card-entry
-            # screens consume taps; other screens discard them.
+            # screens consume taps; other screens discard them
             card_reader = reader or getattr(self, 'card_reader', None)
             if card_reader is not None and not rotation:
                 uid = card_reader.poll_card()
@@ -147,8 +158,16 @@ class Panel:
             self.sleep(5)
 
 
-def page(ui, *lines):
+def play_sound(ui, effect):
+    buzzer = getattr(ui, 'buzzer', None)
+    if buzzer is not None:
+        getattr(buzzer, effect)()
+
+
+def page(ui, *lines, sound=None):
     ui.show(*lines)
+    if sound is not None:
+        play_sound(ui, sound)
     while True:
         key = ui.read()
         if key in ('n', 'b'):
@@ -183,8 +202,7 @@ def edit_bet(ui, game, player, team):
         elif key == '4':
             amount = 0
         elif key == 'n':
-            if not game.set_bet(player.rfid, team, amount):
-                raise RuntimeError('Could not save bet')
+            game.set_bet(player.rfid, team, amount)
             return
         elif key == 'b':
             return
@@ -198,8 +216,10 @@ def extras(ui, game, player):
         if key in ('n', 'b'):
             return
         if key == '1':
-            page(ui, *['{} ${}'.format(config.TEAM_NAMES[i], amount)
-                       for i, amount in enumerate(player.bets)])
+            lines = []
+            for team, amount in enumerate(player.bets):
+                lines.append('{} ${}'.format(config.TEAM_NAMES[team], amount))
+            page(ui, *lines)
         elif key == '3':
             for team in range(4):
                 game.set_bet(player.rfid, team, 0)
@@ -220,26 +240,33 @@ def take_turn(ui, game, player, identified=False):
              '1-4 select team', 'Next to begin')
     while not player.submitted:
         needed = game.amount_to_minimum(player.rfid)
+        total = sum(player.bets)
+        if needed:
+            bet_line = 'Bet ${} / min ${}'.format(total, game.minimum_bet(player.rfid))
+        else:
+            bet_line = 'Bet ${} - ready'.format(total)
         ui.show('P{}  Balance ${}'.format(player.id, player.balance),
-                'Bet ${} / min ${}'.format(sum(player.bets), game.minimum_bet(player.rfid))
-                if needed else 'Bet ${} - ready'.format(sum(player.bets)),
-                'Choose a team (1-4)', 'Next:Done Back:Menu')
+                bet_line, 'Choose a team (1-4)', 'Next:Done Back:Menu')
         key = ui.read()
         if key in ('1', '2', '3', '4'):
             edit_bet(ui, game, player, int(key)-1)
         elif key == 'b':
             extras(ui, game, player)
         elif key == 'n':
+            teams_bet_on = 0
+            for amount in player.bets:
+                if amount > 0:
+                    teams_bet_on += 1
             if game.amount_to_minimum(player.rfid):
                 page(ui, 'Bet below minimum', 'Need ${} more'.format(game.amount_to_minimum(player.rfid)),
                      'Next to edit')
-            elif player.one_team_only and sum(amount > 0 for amount in player.bets) > 1:
+            elif player.one_team_only and teams_bet_on > 1:
                 page(ui, 'ONE_TEAM active', 'Use only one team', 'B menu clears bets', 'Next to edit')
             else:
                 ui.show('Place ${} in bets?'.format(sum(player.bets)), '',
                         'Next: Confirm', 'Back: Keep editing')
-                if ui.read() == 'n' and not game.submit_bets(player.rfid):
-                    raise RuntimeError('Could not submit bets')
+                if ui.read() == 'n':
+                    game.submit_bets(player.rfid)
 
 
 def register_players(ui, game, reader=None):
@@ -255,9 +282,12 @@ def register_players(ui, game, reader=None):
                 return
             message = 'Need another player'
         elif isinstance(event, tuple) and event[0] == 'card':
+            play_sound(ui, 'card_tap')
             player = game.add_player(event[1])
-            message = ('Player {} joined'.format(player.id) if player
-                       else 'Already joined')
+            if player:
+                message = 'Player {} joined'.format(player.id)
+            else:
+                message = 'Already joined'
         elif event == '1' and reader is None:
             player = game.add_player('PLAYER{}'.format(count + 1))
             message = 'Player {} joined'.format(player.id)
@@ -274,6 +304,7 @@ def identify_player(ui, game, reader):
             return None
         if not isinstance(event, tuple) or event[0] != 'card':
             continue
+        play_sound(ui, 'card_tap')
         player = game.get_player(event[1])
         if player is None:
             message = 'Card not registered'
@@ -310,32 +341,51 @@ def round_intro(ui, game):
 
 
 def show_results(ui, game):
-    screens = [['{} {}'.format(config.TEAM_NAMES[i], 'WON' if won else 'LOST')
-                for i, won in enumerate(game.match_results())]]
-    # Three balances per page leave a row for navigation, including players 5/6.
-    balances = ['P{}: ${}{}'.format(p.id, p.balance, ' OUT' if not p.alive else '')
-                for p in game.players]
+    results = []
+    for team, won in enumerate(game.match_results()):
+        if won:
+            result = 'WON'
+        else:
+            result = 'LOST'
+        results.append('{} {}'.format(config.TEAM_NAMES[team], result))
+    screens = [results]
+    # Three balances per page leave a row for navigation, including players 5/6
+    balances = []
+    for player in game.players:
+        line = 'P{}: ${}'.format(player.id, player.balance)
+        if not player.alive:
+            line += ' OUT'
+        balances.append(line)
     for start in range(0, len(balances), 3):
         rows = balances[start:start+3]
         screens.append(rows + [''] * (3 - len(rows)) + ['Next: Go Back: Prev'])
     index = 0
+    revealed = False
     while index < len(screens):
-        key = page(ui, *screens[index])
-        index = max(0, index - 1) if key == 'b' else index + 1
+        sound = None
+        if not revealed:
+            sound = 'market_reveal'
+        key = page(ui, *screens[index], sound=sound)
+        revealed = True
+        if key == 'b':
+            index = max(0, index - 1)
+        else:
+            index += 1
 
 
 def run_game(ui, reader=None):
-    """Play one full game; return it for inspection in tests or Thonny."""
+    # Play until there is one player left or everyone is out
     if type(config.BET_STEP) is not int or config.BET_STEP <= 0:
         raise ValueError('config.BET_STEP must be a positive whole number')
     game = Game()
     while game.phase != 'GAME_OVER':
         if game.phase == 'SETUP':
             setup_game(ui, game, reader)
-        # Preserve the first scenario when navigating back to registration.
-        event = game.event if game.round == 0 else None
-        if not game.start_round(event):
-            raise RuntimeError('Could not start round')
+        # Preserve the first scenario when navigating back to registration
+        event = None
+        if game.round == 0:
+            event = game.event
+        game.start_round(event)
         if not round_intro(ui, game):
             continue
         game.begin_betting()
@@ -353,8 +403,7 @@ def run_game(ui, reader=None):
                 take_turn(ui, game, player)
         if game.phase == 'SETUP':
             continue
-        if not game.resolve_round():
-            raise RuntimeError('Could not resolve round')
+        game.resolve_round()
         show_results(ui, game)
     winner = game.get_winner()
     page(ui, 'Player {} wins!'.format(winner.id) if winner else 'Everyone is out!',
@@ -366,13 +415,20 @@ def run_game(ui, reader=None):
 def main():
     import sys
     on_pico = sys.implementation.name == 'micropython'
-    ui = Panel() if config.USE_PANEL and on_pico else Console()
+    if config.USE_PANEL and on_pico:
+        ui = Panel()
+    else:
+        ui = Console()
     reader = None
     if config.USE_RFID and on_pico:
         from rfid import RC522
         reader = RC522()
     ui.card_reader = reader
+    ui.buzzer = None
     try:
+        if config.USE_BUZZER and on_pico:
+            from buzzer import Buzzer
+            ui.buzzer = Buzzer()
         while True:
             run_game(ui, reader)
             ui.show('Play again?', 'N:New game B:Exit')
@@ -384,6 +440,9 @@ def main():
                 return
     except (KeyboardInterrupt, EOFError):
         ui.show('Game stopped')
+    finally:
+        if ui.buzzer is not None:
+            ui.buzzer.close()
 
 
 if __name__ == '__main__':

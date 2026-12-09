@@ -50,7 +50,7 @@ class RFIDTests(unittest.TestCase):
         self.assertEqual(c.balance, 123)
 
     def test_complete_game_card_order(self):
-        # Register A then B, but let B take the first turn.
+        # Register A then B, but let B take the first turn
         ui = UI(['tap', 'tap', 'n', 'n', 'n', 'n',
                  'tap', '2', '3', 'n', 'n', 'n',
                  'tap', '1', '3', 'n', 'n', 'n', 'n', 'n', 'n'])
@@ -123,7 +123,7 @@ class RFIDTests(unittest.TestCase):
         events = []
         for _ in range(8):
             events.append(reader.poll_card())
-            self.assertIsNone(reader.poll_card())  # Rate-limited, no extra scan.
+            self.assertIsNone(reader.poll_card())  # Rate-limited, no extra scan
             now[0] += 100
         self.assertEqual(events, ['A', None, None, None, None, None, None, 'B'])
 
@@ -163,7 +163,7 @@ class RFIDTests(unittest.TestCase):
             replies.append((block + bytes((bcc ^ int(corrupt_bcc),)), 40))
             sak = bytes((4 if i < len(blocks) - 1 else 0,))
             replies.append((sak + (b'\x00\x00' if corrupt_sak else crc_a(sak)), 24))
-        replies.append(None)  # Halt gets no response.
+        replies.append(None)  # Halt gets no response
         stream = iter(replies)
         reader.exchange = lambda *args: next(stream)
         return reader.read_uid()

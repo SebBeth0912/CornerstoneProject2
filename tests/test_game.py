@@ -3,7 +3,7 @@ import unittest
 
 class Checks(unittest.TestCase):
     def test_game_rules(self):
-        # Optional checks. Run this file separately from main.py.
+        # Optional checks. Run this file separately from main.py
         import config
         from game import Game
         from events import EVENTS, EventDeck
@@ -43,7 +43,7 @@ class Checks(unittest.TestCase):
         assert not first.submitted
         assert not first.used_powerup
         
-        # A player below the minimum must bet everything.
+        # A player below the minimum must bet everything
         second.balance = 50
         assert game.minimum_bet("B") == 50
         assert game.begin_betting()
@@ -59,7 +59,7 @@ class Checks(unittest.TestCase):
         assert game.get_winner() == first
         assert not game.start_round()
         
-        # Everyone can lose on the same round.
+        # Everyone can lose on the same round
         game = Game()
         game.add_player("A")
         game.add_player("B")
@@ -72,7 +72,7 @@ class Checks(unittest.TestCase):
         assert game.phase == "GAME_OVER"
         assert game.get_winner() is None
         
-        # Every event fits the LCD and has four match results.
+        # Every event fits the LCD and has four match results
         for event in EVENTS:
             assert len(event["hint"]) == 4
             assert len(event["chances"]) == 4

@@ -27,31 +27,37 @@ class RC522:
         self._misses = 0
         pins = (config.RFID_SCK_GPIO, config.RFID_MOSI_GPIO,
                 config.RFID_MISO_GPIO, config.RFID_CS_GPIO, config.RFID_RST_GPIO)
-        if any(type(p) is not int or not 0 <= p <= 28 for p in pins):
-            raise ValueError('Set all five RFID GP numbers in config.py')
+        for pin in pins:
+            if type(pin) is not int or not 0 <= pin <= 28:
+                raise ValueError('Set all five RFID GP numbers in config.py')
         if len(set(pins)) != len(pins):
             raise ValueError('RFID pins must be distinct')
         self.cs = Pin(config.RFID_CS_GPIO, Pin.OUT, value=1)
         self.rst = Pin(config.RFID_RST_GPIO, Pin.OUT, value=0)
-        options = dict(baudrate=100000, polarity=0, phase=0,
-                       sck=Pin(pins[0]), mosi=Pin(pins[1]), miso=Pin(pins[2]))
-        self.spi = (SoftSPI(**options) if config.RFID_SPI_BUS is None
-                    else SPI(config.RFID_SPI_BUS, **options))
+        sck = Pin(pins[0])
+        mosi = Pin(pins[1])
+        miso = Pin(pins[2])
+        if config.RFID_SPI_BUS is None:
+            self.spi = SoftSPI(baudrate=100000, polarity=0, phase=0,
+                               sck=sck, mosi=mosi, miso=miso)
+        else:
+            self.spi = SPI(config.RFID_SPI_BUS, baudrate=100000, polarity=0,
+                           phase=0, sck=sck, mosi=mosi, miso=miso)
         sleep_ms(10)
         self.rst.value(1)
         sleep_ms(50)
         self.version = self.read_reg(0x37)
         if self.version in (0x00, 0xFF):
             raise OSError('RC522 not responding; check 3.3V, GND and SPI wiring')
-        self.write_reg(0x01, 0x0F)  # Soft reset.
+        self.write_reg(0x01, 0x0F)  # Soft reset
         sleep_ms(50)
-        self.write_reg(0x2A, 0x8D)  # Auto timer, approximately 25ms timeout.
+        self.write_reg(0x2A, 0x8D)  # Auto timer, approximately 25ms timeout
         self.write_reg(0x2B, 0x3E)
         self.write_reg(0x2C, 0)
         self.write_reg(0x2D, 30)
-        self.write_reg(0x15, 0x40)  # 100% ASK.
+        self.write_reg(0x15, 0x40)  # 100% ASK
         self.write_reg(0x11, 0x3D)
-        self.write_reg(0x14, self.read_reg(0x14) | 0x03)  # Antenna on.
+        self.write_reg(0x14, self.read_reg(0x14) | 0x03)  # Antenna on
 
     def write_reg(self, address, value):
         self.cs.value(0)
@@ -69,13 +75,13 @@ class RC522:
             self.cs.value(1)
 
     def exchange(self, data, last_bits=0):
-        self.write_reg(0x01, 0)  # Idle.
-        self.write_reg(0x04, 0x7F)  # Clear IRQ flags.
-        self.write_reg(0x0A, 0x80)  # Flush FIFO.
+        self.write_reg(0x01, 0)  # Idle
+        self.write_reg(0x04, 0x7F)  # Clear IRQ flags
+        self.write_reg(0x0A, 0x80)  # Flush FIFO
         for value in data:
             self.write_reg(0x09, value)
         self.write_reg(0x0D, last_bits)
-        self.write_reg(0x01, 0x0C)  # Transceive.
+        self.write_reg(0x01, 0x0C)  # Transceive
         self.write_reg(0x0D, 0x80 | last_bits)
         start = self.ticks()
         try:
@@ -85,20 +91,24 @@ class RC522:
                     break
                 if irq & 1 or self.diff(self.ticks(), start) >= 100:
                     return None
-            if self.read_reg(0x06) & 0x1B:  # Overflow, collision, parity, protocol.
+            if self.read_reg(0x06) & 0x1B:  # Overflow, collision, parity, protocol
                 return None
             count = self.read_reg(0x0A)
             if not 0 < count <= 64:
                 return None
             data = bytes(self.read_reg(0x09) for _ in range(count))
             bits = self.read_reg(0x0C) & 7
-            return data, (count - 1) * 8 + bits if bits else count * 8
+            if bits:
+                total_bits = (count - 1) * 8 + bits
+            else:
+                total_bits = count * 8
+            return data, total_bits
         finally:
             self.write_reg(0x0D, last_bits)
             self.write_reg(0x01, 0)
 
     def read_uid(self):
-        # WUPA also detects a previously selected/halted card still in range.
+        # WUPA also detects a previously selected/halted card still in range
         reply = self.exchange(b'\x52', 7)
         if reply is None or reply[1] != 16:
             return None
@@ -130,7 +140,7 @@ class RC522:
         return None
 
     def poll_card(self):
-        """One tap event per presentation; return promptly for button polling."""
+        # Report each tap once, even if the card is held against the reader
         now = self.ticks()
         if self._last_poll is not None and self.diff(now, self._last_poll) < 80:
             return None
@@ -149,14 +159,17 @@ class RC522:
         return None
 
     def wait_for_card(self):
-        """Return one UID only after the card has been removed stably."""
+        # Wait for a tap and removal before returning the card ID
         while True:
             uid = self.read_uid()
             if uid is not None:
                 misses = 0
                 while misses < 3:
                     self.sleep(100)
-                    misses = misses + 1 if self.read_uid() is None else 0
+                    if self.read_uid() is None:
+                        misses += 1
+                    else:
+                        misses = 0
                 return uid
             self.sleep(50)
 

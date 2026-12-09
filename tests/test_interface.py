@@ -28,7 +28,7 @@ class Checks(unittest.TestCase):
                 assert next(self.keys, None) is None
         
         
-        # Full two-player game: all-in winner, eliminated opponent, results and end.
+        # Full two-player game: all-in winner, eliminated opponent, results and end
         for outcomes, expected_winner in (([True, False, False, False], 1),
                                           ([False, False, False, False], None)):
             ui = ScriptedUI(['1', '1', 'n', 'n', 'n', 'n',
@@ -42,7 +42,7 @@ class Checks(unittest.TestCase):
             ui.done()
         
         # Minimum enforcement, cancel editing, split bets, ONE_TEAM rejection,
-        # clear bets, and finally a legal all-in submission.
+        # clear bets, and finally a legal all-in submission
         game = Game()
         p = game.add_player('A')
         game.add_player('B')

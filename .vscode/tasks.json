@@ -20,6 +20,7 @@
         "interface.py",
         "rfid.py",
         "encoder.py",
+        "buzzer.py",
         "main.py",
         ":",
         "+",

@@ -33,6 +33,7 @@ by all players. Play continues until one or no players remain.
 - `interface.py`: playable console and LCD/button interface.
 - `rfid.py`: RC522 UID reader and standalone card test.
 - `encoder.py`: rotary input with quadrature decoding and bounce cancellation.
+- `buzzer.py`: card-tap beep and market-reveal melody using PWM.
 - `config.py`: game settings, input mode, and hardware assignments.
 - `game.py`, `player.py`, `events.py`, `powerups.py`: game rules.
 - `tests/`: game, power-up, and complete interface-flow checks.
@@ -64,7 +65,21 @@ buttons and RFID by playing two rounds on the board.
 
 The panel expects a 20x4 HD44780 LCD with PCF8574 backpack mapping RS=P0,
 E=P2, backlight=P3, D4-D7=P4-P7. Buttons use internal pull-ups and connect
-to GND. Buzzer and RGB drivers are not implemented.
+to GND. The RGB driver is not implemented.
+
+### Buzzer sounds
+
+`USE_BUZZER = True` enables a passive buzzer on `BUZZER_GPIO` (GP12).
+Card taps on registration and player-identification screens give a 60 ms
+beep, including unregistered or duplicate cards. Holding a card does not
+repeat the beep. Market results play three short rising notes and one long
+final note once per reveal; navigating back does not replay the melody.
+The screen displays the results before the melody starts.
+
+Effects briefly pause input processing (60 ms for taps, 685 ms for reveals).
+Set `USE_BUZZER = False` to mute. PC console play stays silent. An active
+fixed-pitch buzzer will not reproduce the melody's pitches. Upload `buzzer.py`
+with the other runtime files; the VS Code upload task includes it.
 
 ### Rotary bet control
 

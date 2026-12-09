@@ -29,8 +29,15 @@ class Game:
         return player
 
     def can_reopen_registration(self):
-        return (self.round == 1 and self.phase in ('HINT', 'BETTING')
-                and not any(p.submitted or any(p.bets) for p in self.players))
+        if self.round != 1 or self.phase not in ('HINT', 'BETTING'):
+            return False
+        for player in self.players:
+            if player.submitted:
+                return False
+            for amount in player.bets:
+                if amount != 0:
+                    return False
+        return True
 
     def reopen_registration(self):
         if not self.can_reopen_registration():
@@ -78,7 +85,7 @@ class Game:
         return self.event["hint"]
 
     def match_results(self):
-        # Keep match results hidden until betting is finished.
+        # Keep match results hidden until betting is finished
         if self.phase not in ("RESULTS", "GAME_OVER"):
             return None
         return self.winners
@@ -102,20 +109,20 @@ class Game:
         return player.set_bet(team, amount)
 
     def round_minimum(self):
-        # Total bet required this round; zero before round one.
+        # Total bet required this round; zero before round one
         if self.round == 0:
             return 0
         return config.STARTING_MINIMUM + (self.round - 1) * config.MINIMUM_INCREASE
 
     def minimum_bet(self, rfid):
-        """Player-specific minimum, capped at their remaining balance."""
+        # A player never has to bet more than their balance
         player = self.get_player(rfid)
         if player is None or not player.alive:
             return None
         return player.required_bet(self.round_minimum())
 
     def use_powerup(self, rfid, card):
-        # rfid belongs to the player receiving the effect, not the attacker.
+        # rfid belongs to the player receiving the effect, not the attacker
         if self.phase not in ("HINT", "BETTING"):
             return False
         player = self.get_player(rfid)
@@ -124,7 +131,7 @@ class Game:
         return apply_powerup(player, card)
 
     def amount_to_minimum(self, rfid):
-        # Extra money the player needs to bet before submitting.
+        # Extra money the player needs to bet before submitting
         minimum = self.minimum_bet(rfid)
         if minimum is None:
             return None
@@ -155,7 +162,7 @@ class Game:
         if not self.all_bets_submitted():
             return False
 
-        # Roll once, after all bets are submitted. Everyone shares the results.
+        # Roll once, after all bets are submitted. Everyone shares the results
         self.winners = roll_results(self.event)
 
         for player in self.active_players():
