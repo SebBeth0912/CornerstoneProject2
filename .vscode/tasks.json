@@ -17,6 +17,7 @@
         "game.py",
         "player.py",
         "powerups.py",
+        "card_registry.py",
         "interface.py",
         "rfid.py",
         "encoder.py",

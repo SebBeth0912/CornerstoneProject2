@@ -48,11 +48,11 @@ class Checks(unittest.TestCase):
         game.add_player('B')
         game.start_round()
         game.begin_betting()
+        game.use_powerup('A', 'ONE_TEAM')
         ui = ScriptedUI(['n', 'n', 'n',  # intro, rejected submit, dismiss
                          '1', '3', 'b',  # cancel all-in edit
                          '1', '1', 'n',  # $10 on team 1
                          '2', '3', 'n',  # rest on team 2
-                         'b', '2', '3', 'n', 'n',  # ONE_TEAM, dismiss, return
                          'n', 'n',  # rejected split, dismiss
                          'b', '3', 'n',  # clear all, return
                          '1', '3', 'n', 'n', 'n'])

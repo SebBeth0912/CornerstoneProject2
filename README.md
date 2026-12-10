@@ -32,6 +32,7 @@ by all players. Play continues until one or no players remain.
 - `main.py`: entry point for PC or Pico.
 - `interface.py`: playable console and LCD/button interface.
 - `rfid.py`: RC522 UID reader and standalone card test.
+- `card_registry.py`: guided registration and persistent power-up card IDs.
 - `encoder.py`: rotary input with quadrature decoding and bounce cancellation.
 - `buzzer.py`: card-tap beep and market-reveal melody using PWM.
 - `config.py`: game settings, input mode, and hardware assignments.
@@ -160,7 +161,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-With the Pico running MicroPython, **Ctrl+Shift+B** uploads the nine runtime
+With the Pico running MicroPython, **Ctrl+Shift+B** uploads the runtime
 files and restarts it. Select `auto` for a single device or its COM port.
 This overwrites matching runtime files on the board. **Pico: Open serial REPL**
 opens the console; Ctrl+D restarts the game and Ctrl+] exits the console.
@@ -174,15 +175,91 @@ Each scenario in `events.py` has four hint lines (20 characters maximum each)
 and four win percentages in team order. The event deck uses every scenario
 before refilling. Rename teams in the hints when changing their names.
 
-Power-ups affect the current player before submission:
+### Register the 15 printed power-up cards
 
-- `ALL_IN`: wager the whole balance.
-- `DOUBLE_MINIMUM`: double the minimum, capped at the balance; does not stack.
-- `ONE_TEAM`: submit wagers on only one team.
-- `CLEAR_EFFECTS`: remove restrictions; usable once per player per round.
+The easiest method is the guided scanner on the Pico. No UID typing or card
+memory programming is needed. Keep player ID cards separate from this deck.
 
-Attacks do not consume the recipient's self-card allowance. Effects reset each
-round. Physical cards determine ownership; there is no software inventory.
+1. Upload with **Ctrl+Shift+B**, then open **Pico: Open serial REPL** and press
+   **Ctrl+C** to stop the game.
+2. Run these two lines:
+
+   ```python
+   import card_registry
+   card_registry.main()
+   ```
+
+3. Tap and fully lift each card when requested, in this order: **2 Double Down,
+   2 Loss Insurance, 2 Inside Information, 2 Raise the Stakes, 2 Buyout,
+   3 Betting Leak, 2 Odds Manipulation**. The USB console prints the requested
+   type and each saved UID. Keep only one card near the reader.
+4. After the completion message, press **Ctrl+D** to restart the game.
+
+Each tap is saved immediately to `powerup_cards.json` on the Pico. Duplicate
+UIDs are rejected. If interrupted, run the scanner again to continue at the
+next missing card. With `USE_BUZZER = True`, each read beeps after you lift
+the card, including duplicate cards. If you already registered the original
+14 cards, rerun the scanner after uploading: it asks only for the extra
+Raise the Stakes card. The normal upload task deliberately does not overwrite
+this file, so subsequent code uploads preserve registration. To back it up,
+close the serial REPL and run from this folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m mpremote connect auto fs cp :powerup_cards.json powerup_cards.json
+```
+
+The JSON maps UID strings to the uppercase card types below. To correct a
+mislabelled card, stop the game, remove just that UID from the registry, save,
+then rerun the scanner. For example, in the Pico REPL:
+
+```python
+cards = card_registry.load_cards()
+del cards['REPLACE_WITH_THE_WRONG_UID']
+card_registry.save_cards(cards)
+card_registry.main()
+```
+
+### Play a power-up
+
+During a player's main betting screen, tap the power-up; it affects that
+current player. For attacks, play it during the target's turn. **Buyout then
+asks the card owner to tap their own player ID**, followed by confirmation.
+The owner must be another living player; they may already have submitted.
+For Odds Manipulation, choose the team with buttons 1-4 and confirm.
+
+You can also tap a power-up at the between-turn ID prompt: first tap the
+affected player's ID when asked, then follow the same prompts. Back cancels
+without using the card. All targeted effects must be played before that
+player submits. In the bet editor or other pages, return to the main betting
+screen before scanning. **Back > 2:Power-up** opens an explicit scan prompt;
+PC play uses a selectable card menu there for simulation.
+
+| Card type | Copies | Effect for this round |
+| --- | --- | --- |
+| `DOUBLE_DOWN` | 2 | Doubles the player's net gain or loss. Balance cannot fall below zero. |
+| `LOSS_INSURANCE` | 2 | Halves the player's net loss; gains are unchanged. |
+| `INSIDE_INFORMATION` | 2 | Privately displays one team with the worst actual outcome. Losing teams tie; if all win, all teams tie. |
+| `RAISE_THE_STAKES` | 2 | Requires twice the round minimum, capped at the target's entire balance. |
+| `BUYOUT` | 2 | Transfers 25% of the target's positive net round profit to the scanned owner. No profit means no transfer. |
+| `BETTING_LEAK` | 3 | Requires the player to show everyone their bets on screen before confirming submission. |
+| `ODDS_MANIPULATION` | 2 | Adds 10% to the profit from winning bets on the selected team for every player, including submitted players. Losing bets and win chances are unchanged. |
+
+For example, a winning $100 bet pays $110 profit with one Odds Manipulation,
+or $120 with both cards on that team. Different teams can each receive a
+bonus. Bonuses apply before netting wins/losses, Double Down, Loss Insurance,
+and finally Buyout. Buyout transfers settle simultaneously and do not create
+additional winnings that another Buyout can tax. Two Buyouts on one target
+each receive 25% of the same profit, for 50% total. Fractional bonus dollars,
+Buyout dollars and insured losses round down to whole dollars.
+
+Each physical UID is usable **once per game** after a successful confirmation.
+Cancelled or rejected plays do not use it. Different effects may combine;
+Double Down, insurance, leak and raised minimum do not stack on one player.
+Effects reset each round; starting a new game refreshes all card uses.
+Ownership is enforced by the physical cards, not a software hand inventory.
+Registered power-ups cannot be used as player IDs. Hidden results are drawn
+once when the round starts, allowing Inside Information to reveal a real
+outcome; public results remain hidden until everyone submits.
 
 ## Git
 

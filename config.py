@@ -45,6 +45,7 @@ ENCODER_EDGES_PER_STEP = 2
 # Buzzer signal and RGB LED channels
 USE_BUZZER = True  # Passive buzzer; set False to mute sound effects
 BUZZER_GPIO = 12
+
 RGB_RED_GPIO = 15
 RGB_GREEN_GPIO = 14
 RGB_BLUE_GPIO = 13
