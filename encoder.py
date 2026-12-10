@@ -12,22 +12,13 @@ class Decoder:
         0, 1, -1, 0
     )
 
-    def __init__(self, state=3, edges=4, reverse=False):
+    def __init__(self, state):
         """Initialize decoding from a two-bit pin state (CLK * 2 + DT)
 
-        edges is the number of valid transitions per step and must be 2 or 4,
-        otherwise ValueError is raised. reverse flips the movement sign
+        The fitted encoder uses two valid transitions per step
         partial tracks unfinished steps; pending holds completed steps
         """
-        if edges not in (2, 4):
-            raise ValueError('ENCODER_EDGES_PER_STEP must be 2 or 4')
-
         self.state = state
-        self.edges = edges
-        self.direction = 1
-        if reverse:
-            self.direction = -1
-
         self.partial = 0
         self.pending = 0
 
@@ -47,14 +38,14 @@ class Decoder:
 
         self.partial += self.TRANSITIONS[previous * 4 + state]
 
-        if self.partial >= self.edges:
+        if self.partial >= 2:
             self.partial = 0
-            if -1000 <= self.pending + self.direction <= 1000:
-                self.pending += self.direction
-        elif self.partial <= -self.edges:
+            if self.pending < 1000:
+                self.pending += 1
+        elif self.partial <= -2:
             self.partial = 0
-            if -1000 <= self.pending - self.direction <= 1000:
-                self.pending -= self.direction
+            if self.pending > -1000:
+                self.pending -= 1
 
 
 class Encoder:
@@ -63,8 +54,8 @@ class Encoder:
     def __init__(self):
         """Configure pull-up CLK/DT inputs and interrupts using config settings
 
-        Create a Decoder using the current pin levels, configured edges per
-        step, and direction. The panel handles the knob's push switch
+        Create a Decoder using the current pin levels
+        The panel handles the knob's push switch
         Requires MicroPython's machine module
         """
         import config
@@ -75,11 +66,7 @@ class Encoder:
 
         self.clk = Pin(config.ENCODER_CLK_GPIO, Pin.IN, Pin.PULL_UP)
         self.dt = Pin(config.ENCODER_DT_GPIO, Pin.IN, Pin.PULL_UP)
-        self.decoder = Decoder(
-            self.clk.value() * 2 + self.dt.value(),
-            config.ENCODER_EDGES_PER_STEP,
-            config.ENCODER_REVERSE
-        )
+        self.decoder = Decoder(self.clk.value() * 2 + self.dt.value())
 
         self.handler = self._edge
         trigger = Pin.IRQ_RISING | Pin.IRQ_FALLING

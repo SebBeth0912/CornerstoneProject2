@@ -1,97 +1,96 @@
 import random
 
-# Each hint has four lines, with no more than 20 characters per line
-# Win chances are in TEAM_NAMES order: Tigers, Sharks, Eagles, Bulls
-# Use percentages from 0 (always loses) to 100 (always wins)
-# These are fictional game scenarios, not real sports predictions
+# Each hint has four lines, with no more than 20 characters per line to fit on LCD
+# Win chances are in TEAM_NAMES order: Tigers, Dolphins, Eagles, Lions
+# Win chances represented as percentages from 0 (always loses) to 100 (always wins)
 EVENTS = [
     {
         "hint": [
             "Tigers in top form.",
-            "Sharks skip training",
+            "Dolphins skip drills",
             "Eagles well rested.",
-            "Bulls face rivals.",
+            "Lions face rivals.",
         ],
         "chances": [75, 25, 70, 40]
     },
     {
         "hint": [
             "Tigers lose captain.",
-            "Sharks train hard.",
+            "Dolphins train hard.",
             "Eagles travel far.",
-            "Bulls play at home.",
+            "Lions play at home.",
         ],
         "chances": [25, 70, 40, 75]
     },
     {
         "hint": [
             "Tigers play at home.",
-            "Sharks on a streak.",
+            "Dolphins on a streak",
             "Eagles miss striker.",
-            "Bulls look tired.",
+            "Lions look tired.",
         ],
         "chances": [75, 80, 25, 35]
     },
     {
         "hint": [
             "Tigers face leaders.",
-            "Sharks lose coach.",
+            "Dolphins lose coach.",
             "Eagles train hard.",
-            "Bulls recover well.",
+            "Lions recover well.",
         ],
         "chances": [20, 30, 70, 65]
     },
     {
         "hint": [
             "Tigers well rested.",
-            "Sharks travel far.",
+            "Dolphins travel far.",
             "Eagles face leaders.",
-            "Bulls in top form.",
+            "Lions in top form.",
         ],
         "chances": [70, 40, 20, 75]
     },
     {
         "hint": [
             "Tigers look tired.",
-            "Sharks play at home.",
+            "Dolphins at home.",
             "Eagles on a streak.",
-            "Bulls lose captain.",
+            "Lions lose captain.",
         ],
         "chances": [35, 75, 80, 25]
     },
     {
         "hint": [
             "Tigers star returns.",
-            "Sharks miss keeper.",
+            "Dolphins miss keeper",
             "Eagles face rivals.",
-            "Bulls train hard.",
+            "Lions train hard.",
         ],
         "chances": [80, 25, 40, 70]
     },
     {
         "hint": [
             "Tigers miss striker.",
-            "Sharks fans roar.",
+            "Dolphins fans roar.",
             "Eagles gain coach.",
-            "Bulls travel far.",
+            "Lions travel far.",
         ],
         "chances": [25, 75, 65, 40]
     },
     {
         "hint": [
             "Tigers short bench.",
-            "Sharks look tired.",
+            "Dolphins look tired.",
             "Eagles fans roar.",
-            "Bulls star returns.",
+            "Lions star returns.",
         ],
         "chances": [30, 35, 75, 80]
     },
     {
         "hint": [
             "Tigers gain coach.",
-            "Sharks recover well.",
+            "Dolphins recovered.",
             "Eagles miss keeper.",
-            "Bulls face leaders.",
+            "Lions face leaders.",
         ],
         "chances": [65, 65, 25, 20]
     },
@@ -99,7 +98,7 @@ EVENTS = [
 
 
 def roll_results(event):
-    """Return independently drawn win/loss booleans in team order
+    """Return boolean for each win/loss in team order
 
     event['chances'] contains win percentages from 0 to 100. Draw an integer
     from 1 to 100 per entry; the team wins when the draw is at most its chance

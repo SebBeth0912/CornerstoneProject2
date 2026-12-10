@@ -58,18 +58,17 @@ def save_cards(cards, path=REGISTRY_FILE):
     with open(temporary, 'w') as destination:
         json.dump(cards, destination)
 
-    replace = getattr(os, 'replace', os.rename)
-    replace(temporary, path)
+    os.rename(temporary, path)
 
 
-def register_cards(reader, path=REGISTRY_FILE, output=print, buzzer=None):
+def register_cards(reader, buzzer, path=REGISTRY_FILE, output=print):
     """Guide card scans until each CARD_DECK type has its required copies
 
     Args:
         reader: Reader with wait_for_card(), which waits for tap and removal
         path: JSON registry to load and update after each accepted card
         output: Callable receiving progress messages; defaults to print
-        buzzer: Optional object with card_tap() to acknowledge each scan
+        buzzer: Buzzer used to acknowledge each scan
 
     Resume existing registrations, reject duplicate UIDs, and return the
     completed mapping. Ctrl+C interrupts the loop; prior saves remain
@@ -83,8 +82,7 @@ def register_cards(reader, path=REGISTRY_FILE, output=print, buzzer=None):
         while registered < count:
             output('{}: tap card {} of {}'.format(name, registered + 1, count))
             uid = reader.wait_for_card()
-            if buzzer is not None:
-                buzzer.card_tap()
+            buzzer.card_tap()
 
             if uid in cards:
                 output(
@@ -105,26 +103,20 @@ def register_cards(reader, path=REGISTRY_FILE, output=print, buzzer=None):
 
 
 def main():
-    """Run guided card registration on the Pico with an optional buzzer
+    """Run guided card registration using the Pico reader and buzzer
 
     Create the RC522 reader and always close an initialized buzzer on exit
     Interruptions and hardware or registry errors propagate to the caller
     """
-    import config
+    from buzzer import Buzzer
     from rfid import RC522
 
-    buzzer = None
-
+    reader = RC522()
+    buzzer = Buzzer()
     try:
-        if config.USE_BUZZER:
-            from buzzer import Buzzer
-
-            buzzer = Buzzer()
-
-        register_cards(RC522(), buzzer=buzzer)
+        register_cards(reader, buzzer)
     finally:
-        if buzzer is not None:
-            buzzer.close()
+        buzzer.close()
 
 
 if __name__ == '__main__':

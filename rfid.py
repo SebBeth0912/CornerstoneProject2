@@ -1,8 +1,4 @@
-"""Read ISO 14443A card UIDs with an RC522; never read/write card memory.
-
-Register definitions: NXP MFRC522 data sheet, revision 3.9.
-Present one card at a time. Supports 4, 7 and 10 byte UIDs.
-"""
+"""Read card UIDs with an RC522"""
 
 import config
 
@@ -26,14 +22,14 @@ class RC522:
     """Read card UIDs over Pico SPI, with helpers for one event per card tap"""
 
     def __init__(self):
-        """Validate configured pins, initialize SPI, and enable the antenna
+        """Initialize software SPI on the fixed pins and enable the antenna
 
-        Use SoftSPI when RFID_SPI_BUS is None, otherwise hardware SPI
-        Requires MicroPython's machine module. Raise ValueError for invalid
-        or repeated RFID pins, or OSError if the version register indicates
+        Use SoftSPI with the configured SCK, MOSI, and MISO pins
+        Requires MicroPython's machine module
+        Raise OSError if the version register indicates
         an unresponsive reader. Store the detected version in self.version
         """
-        from machine import Pin, SPI, SoftSPI
+        from machine import Pin, SoftSPI
         from time import sleep_ms, ticks_ms, ticks_diff
 
         self.sleep = sleep_ms
@@ -43,36 +39,15 @@ class RC522:
         self._last_poll = None
         self._held = False
         self._misses = 0
-        pins = (
-            config.RFID_SCK_GPIO,
-            config.RFID_MOSI_GPIO,
-            config.RFID_MISO_GPIO,
-            config.RFID_CS_GPIO,
-            config.RFID_RST_GPIO
-        )
-        for pin in pins:
-            if type(pin) is not int or not 0 <= pin <= 28:
-                raise ValueError('Set all five RFID GP numbers in config.py')
-
-        if len(set(pins)) != len(pins):
-            raise ValueError('RFID pins must be distinct')
-
         self.cs = Pin(config.RFID_CS_GPIO, Pin.OUT, value=1)
         self.rst = Pin(config.RFID_RST_GPIO, Pin.OUT, value=0)
-        sck = Pin(pins[0])
-        mosi = Pin(pins[1])
-        miso = Pin(pins[2])
 
-        if config.RFID_SPI_BUS is None:
-            self.spi = SoftSPI(
-                baudrate=100000, polarity=0, phase=0,
-                sck=sck, mosi=mosi, miso=miso
-            )
-        else:
-            self.spi = SPI(
-                config.RFID_SPI_BUS, baudrate=100000, polarity=0,
-                phase=0, sck=sck, mosi=mosi, miso=miso
-            )
+        self.spi = SoftSPI(
+            baudrate=100000, polarity=0, phase=0,
+            sck=Pin(config.RFID_SCK_GPIO),
+            mosi=Pin(config.RFID_MOSI_GPIO),
+            miso=Pin(config.RFID_MISO_GPIO)
+        )
 
         sleep_ms(10)
         self.rst.value(1)

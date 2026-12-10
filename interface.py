@@ -1,127 +1,40 @@
-# Screens and controls for the computer and Pico
+# LCD screens and controls for the Pico
 import config
 from game import Game
-from card_registry import CARD_DECK, CARD_NAMES
+from card_registry import CARD_NAMES
 
-# All hardware pins and bus settings are in config.py
-
-
-class Console:
-    """Provide text output and keyboard input on PC or Pico USB serial"""
-
-    def read_event(self, reader=None):
-        """Wait for a navigation key or an optional RFID card event
-
-        Return '1'-'4', 'n', or 'b', or ('card', uid) when the supplied reader
-        detects a new tap. Without a reader, use line-based read(). With a
-        reader, poll stdin and RFID together using select.poll on the Pico
-        Pressing q raises KeyboardInterrupt
-        """
-        if reader is None:
-            return self.read()
-
-        import select
-        import sys
-        import time
-
-        poll = select.poll()
-        poll.register(sys.stdin, select.POLLIN)
-        print('Tap a card, 1-4=Select, n=Next, b=Back, q=Quit')
-
-        while True:
-            if poll.poll(0):
-                key = sys.stdin.read(1).lower()
-                if key == 'q':
-                    raise KeyboardInterrupt
-
-                if key in ('1', '2', '3', '4', 'n', 'b'):
-                    return key
-
-            uid = reader.poll_card()
-            if uid is not None:
-                return ('card', uid)
-
-            time.sleep(0.01)
-
-    def show(self, *lines):
-        """Print string lines as one screen, preceded by a blank line"""
-        print('\n' + '\n'.join(lines))
-
-    def read(self):
-        """Prompt until a valid line of keyboard input is entered
-
-        Strip whitespace, normalize case, and return '1'-'4', 'n', or 'b'
-        q raises KeyboardInterrupt; input's EOFError propagates to the caller
-        """
-        while True:
-            key = input('[1-4, n=Next, b=Back, q=Quit] ').strip().lower()
-            if key == 'q':
-                raise KeyboardInterrupt
-
-            if key in ('1', '2', '3', '4', 'n', 'b'):
-                return key
+# Hardware pins and the LCD address are in config.py
 
 
 class Panel:
-    """Drive the Pico's 20x4 LCD, navigation buttons, and optional rotary knob"""
+    """Drive the Pico's 20x4 LCD, navigation buttons, and encoder"""
 
-    def __init__(self, buttons=True):
-        """Initialize the LCD and, optionally, buttons and the rotary encoder
-
-        buttons=False creates a display-only panel. Otherwise enable the
-        encoder when config.USE_ENCODER is set. Use configured hardware I2C
-        or SoftI2C, pull-up inputs, and the HD44780/PCF8574 LCD mapping
-        Requires MicroPython. Raise ValueError for invalid/conflicting GPIO
-        assignments or an LCD missing at the configured I2C address
-        """
-        from machine import I2C, SoftI2C, Pin
+    def __init__(self, reader):
+        """Initialize the LCD, buttons, encoder, and card reader"""
+        from machine import SoftI2C, Pin
         from time import sleep_ms
+        from encoder import Encoder
 
-        pins = (config.LCD_SDA_GPIO, config.LCD_SCL_GPIO)
-        if buttons:
-            if len(config.TEAM_GPIOS) != 4:
-                raise ValueError('Set four team button GP numbers')
+        # Initialize card reader and button pin numbers from config.py
+        self.card_reader = reader
+        button_pins = config.TEAM_GPIOS + (
+            config.NEXT_GPIO, config.BACK_GPIO, config.ENCODER_SW_GPIO
+        )
+        self.sleep = sleep_ms # Use sleep function from time module for delays in milliseconds
 
-            pins += tuple(config.TEAM_GPIOS) + (config.NEXT_GPIO, config.BACK_GPIO)
-
-        button_pins = pins[2:]
-        self.encoder = None
-        self.has_encoder = buttons and config.USE_ENCODER
-        if self.has_encoder:
-            pins += (config.ENCODER_CLK_GPIO, config.ENCODER_DT_GPIO, config.ENCODER_SW_GPIO)
-            button_pins += (config.ENCODER_SW_GPIO,)
-
-        for pin in pins:
-            if type(pin) is not int or not 0 <= pin <= 28:
-                raise ValueError('Set valid LCD, button and encoder GP numbers in config.py')
-
-        if len(set(pins)) != len(pins):
-            raise ValueError('Each LCD/button/encoder GPIO must be different')
-
-        if config.USE_RFID:
-            rfid_pins = (config.RFID_SCK_GPIO, config.RFID_MOSI_GPIO,
-                         config.RFID_MISO_GPIO, config.RFID_CS_GPIO, config.RFID_RST_GPIO)
-            for pin in pins:
-                if pin in rfid_pins:
-                    raise ValueError('Panel and RFID GPIO assignments overlap')
-
-        self.sleep = sleep_ms
+        # Initialize I2C for the LCD using the specified SDA and SCL GPIO pins in config.py
         sda = Pin(config.LCD_SDA_GPIO)
         scl = Pin(config.LCD_SCL_GPIO)
-        if config.LCD_I2C_BUS is None:
-            self.i2c = SoftI2C(sda=sda, scl=scl, freq=100000)
-        else:
-            self.i2c = I2C(config.LCD_I2C_BUS, sda=sda, scl=scl, freq=100000)
+        self.i2c = SoftI2C(sda=sda, scl=scl, freq=100000)
 
-        if config.LCD_ADDRESS not in self.i2c.scan():
-            raise ValueError('LCD not found; check address and wiring')
-
+        # Create list of Pin objects for the buttons using already read pin numbers from config.py
         self.buttons = []
         for pin in button_pins:
             self.buttons.append(Pin(pin, Pin.IN, Pin.PULL_UP))
 
-        # HD44780 / PCF8574: RS=P0, E=P2, backlight=P3, D4-D7=P4-P7
         sleep_ms(50)
+
+        # HD44780 / PCF8574: RS=P0, E=P2, backlight=P3, D4-D7=P4-P7
         for nibble in (0x30, 0x30, 0x30, 0x20):
             self.pulse(nibble)
             sleep_ms(5)
@@ -130,11 +43,11 @@ class Panel:
             self.write(command)
             sleep_ms(2)
 
+        # Set initial display state to blank
         self.rows = [None] * 4
-        if self.has_encoder:
-            from encoder import Encoder
 
-            self.encoder = Encoder()
+        # Initialize encoder
+        self.encoder = Encoder()
 
     def pulse(self, nibble):
         """Send one LCD nibble/control value with an enable pulse over I2C
@@ -176,8 +89,7 @@ class Panel:
 
     def begin_bet(self):
         """Discard buffered knob movement before opening a bet editor"""
-        if self.encoder:
-            self.encoder.clear()
+        self.encoder.clear()
 
     def read_bet(self):
         """Wait for an editor button key or a nonzero signed knob-step count
@@ -187,29 +99,24 @@ class Panel:
         """
         return self.read(rotation=True)
 
-    def read_event(self, reader=None):
-        """Wait for a button key or ('card', uid) from an optional RFID reader
+    def read_event(self):
+        """Wait for a button key or ('card', uid) from the RFID reader
 
         Rotation is ignored; pressing the knob acts as Next ('n')
         """
-        return self.read(reader=reader)
+        return self.read(cards=True)
 
-    def read(self, rotation=False, reader=None):
-        """Wait for a debounced button, optional rotation, or optional card tap
+    def read(self, rotation=False, cards=False):
+        """Wait for input accepted by the current screen
 
-        Args:
-            rotation: Return signed integer knob steps when True; otherwise
-                discard turns and process card polling
-            reader: Optional RFID reader whose new taps should be returned
-
-        Return '1'-'4', 'n', or 'b' after a stable button press and release
-        The knob switch maps to 'n'. With rotation=False and reader supplied,
-        also return ('card', uid). A stored self.card_reader is polled for
-        removal tracking when no reader is supplied, but its taps are ignored
-        This loop blocks until an accepted event occurs
+        Return button keys after a stable press and release
+        rotation=True returns signed knob steps for the bet editor
+        cards=True returns ('card', uid) for registration and card screens
+        Other menu pages still poll the reader to track card removal but
+        discard taps, and the bet editor skips card polling
         """
         keys = ('1', '2', '3', '4', 'n', 'b', 'n')
-        if self.encoder and not rotation:
+        if not rotation:
             self.encoder.clear()
 
         while True:
@@ -230,48 +137,34 @@ class Panel:
 
                         self.sleep(25)
                         if all(button.value() == 1 for button in self.buttons):
-                            if self.encoder:
-                                self.encoder.clear()
+                            self.encoder.clear()
 
                             return keys[index]
 
-            if self.encoder:
-                steps = self.encoder.take()
-                if rotation and steps:
-                    return steps
+            steps = self.encoder.take()
+            if rotation and steps:
+                return steps
 
             # Keep removal detection alive on menu pages too. Only card-entry
             # screens consume taps; other screens discard them
-            card_reader = reader or getattr(self, 'card_reader', None)
-            if card_reader is not None and not rotation:
-                uid = card_reader.poll_card()
-                if reader is not None and uid is not None:
+            if not rotation:
+                uid = self.card_reader.poll_card()
+                if cards and uid is not None:
                     return ('card', uid)
 
             self.sleep(5)
-
-
-def play_sound(ui, effect):
-    """Call the named sound method on ui.buzzer if a buzzer is attached
-
-    effect is a Buzzer method name such as 'card_tap' or 'market_reveal'
-    Playback blocks for its duration; an absent buzzer makes this a no-op
-    """
-    buzzer = getattr(ui, 'buzzer', None)
-    if buzzer is not None:
-        getattr(buzzer, effect)()
 
 
 def page(ui, *lines, sound=None):
     """Show a page, optionally play a sound once, and wait for Next or Back
 
     ui supplies show() and read(); lines are display strings. Return 'n' or
-    'b', ignoring team-selection keys. sound names an optional buzzer effect,
-    played after the screen appears
+    'b', ignoring team-selection keys
+    sound is a buzzer method to call after the screen appears, when supplied
     """
     ui.show(*lines)
     if sound is not None:
-        play_sound(ui, sound)
+        sound()
 
     while True:
         key = ui.read()
@@ -284,39 +177,22 @@ def edit_bet(ui, game, player, team):
 
     team is a zero-based index in config.TEAM_NAMES. Keep the proposed amount
     local until save; clamp it between zero and the balance remaining after
-    other bets. Support knob steps and button shortcuts for adding/subtracting
-    BET_STEP, betting the maximum, or clearing. Return None on either exit
+    other bets. Each knob step adjusts by BET_STEP
+    Return None on either save or cancel
     """
     amount = player.bets[team]
     maximum = player.balance - sum(player.bets) + amount
-    if hasattr(ui, 'begin_bet'):
-        ui.begin_bet()
-
-    read = getattr(ui, 'read_bet', ui.read)
+    ui.begin_bet()
 
     while True:
-        if getattr(ui, 'has_encoder', False):
-            ui.show('P{} {}'.format(player.id, config.TEAM_NAMES[team]),
-                    'Bet ${} / ${}'.format(amount, maximum),
-                    'Turn knob to adjust', 'Press:Save Back:Undo')
-        else:
-            ui.show('P{} {}'.format(player.id, config.TEAM_NAMES[team]),
-                    'Bet ${} / ${}'.format(amount, maximum),
-                    '1:+{} 2:-{}'.format(config.BET_STEP, config.BET_STEP),
-                    '3:Max 4:0 N:OK B:Undo')
+        ui.show('P{} {}'.format(player.id, config.TEAM_NAMES[team]),
+                'Bet ${} / ${}'.format(amount, maximum),
+                'Turn knob to adjust', 'Press:Save Back:Undo')
 
-        key = read()
+        key = ui.read_bet()
 
         if type(key) is int:
             amount = max(0, min(maximum, amount + key * config.BET_STEP))
-        elif key == '1':
-            amount = min(maximum, amount + config.BET_STEP)
-        elif key == '2':
-            amount = max(0, amount - config.BET_STEP)
-        elif key == '3':
-            amount = maximum
-        elif key == '4':
-            amount = 0
         elif key == 'n':
             game.set_bet(player.rfid, team, amount)
             return
@@ -324,19 +200,11 @@ def edit_bet(ui, game, player, team):
             return
 
 
-def choose_player(ui, game, reader, title, exclude=None, allow_submitted=False):
-    """Select and return an eligible living Player, or None if cancelled
+def choose_player(ui, game, title, exclude=None, allow_submitted=False):
+    """Return a living player identified by a card tap, or None on Back
 
-    Args:
-        ui: Screen and input interface
-        game: Game providing the roster
-        reader: RFID reader, or None to choose from a keyboard/button menu
-        title: Heading shown on the selection screen
-        exclude: Optional Player object to leave out of the choices
-        allow_submitted: Include players whose turns are already locked
-
-    Show a notice and return None if no candidates exist. Reject scanned
-    IDs outside the eligible list and keep prompting until selected or Back
+    Exclude the supplied Player and, unless allow_submitted is True, players
+    who have already submitted their bets
     """
     candidates = [
         p for p in game.active_players()
@@ -346,88 +214,48 @@ def choose_player(ui, game, reader, title, exclude=None, allow_submitted=False):
         page(ui, 'No eligible player', 'Next to return')
         return None
 
-    index = 0
-
     while True:
-        if reader is not None:
-            ui.show(title, 'Tap player ID', 'Lift between taps', 'Back: Cancel')
-            event = ui.read_event(reader)
-            if event == 'b':
-                return None
+        ui.show(title, 'Tap player ID', 'Lift between taps', 'Back: Cancel')
+        event = ui.read_event()
+        if event == 'b':
+            return None
 
-            if isinstance(event, tuple) and event[0] == 'card':
-                play_sound(ui, 'card_tap')
-                player = game.get_player(event[1])
-                if player in candidates:
-                    return player
+        if isinstance(event, tuple) and event[0] == 'card':
+            ui.buzzer.card_tap()
+            player = game.get_player(event[1])
+            if player in candidates:
+                return player
 
-                page(ui, 'Player unavailable', 'Next to try again')
-        else:
-            ui.show(title, 'Player {}'.format(candidates[index].id),
-                    '1:Prev 2:Next player', 'N:Select B:Cancel')
-            key = ui.read()
-            if key == 'b':
-                return None
-
-            if key == 'n':
-                return candidates[index]
-
-            if key in ('1', '2'):
-                index = (index + (1 if key == '2' else -1)) % len(candidates)
+            page(ui, 'Player unavailable', 'Next to try again')
 
 
-def play_powerup(ui, game, player=None, card=None, reader=None):
-    """Guide power-up selection and confirmation, then apply it through Game
+def play_powerup(ui, game, player=None, card=None):
+    """Confirm and apply a registered physical power-up card
 
-    Args:
-        ui: Screen/input interface with an optional buzzer
-        game: Game holding card registrations and current-round state
-        player: Affected Player; prompt for one when omitted
-        card: Preselected UID or simulated card type; prompt when omitted
-        reader: RFID reader, or None for simulated card/player menus
-
-    Reject unknown or spent cards. Ask for a Buyout recipient or an Odds
-    Manipulation team when needed. Back cancels without consuming a card;
-    only a confirmed successful application spends a physical UID. Display
-    the result or private Inside Information, then return None
+    player is the affected Player and card is an already scanned UID,
+    if available; the panel reads any additional cards needed
+    Prompt for missing cards or players, a Buyout owner, or a bonus team
+    Back cancels without using the card
     """
     if card is None:
-        if reader is not None:
-            ui.show('Use a power-up', 'Tap power-up card', '', 'Back: Cancel')
+        ui.show('Use a power-up', 'Tap power-up card', '', 'Back: Cancel')
+        while True:
+            event = ui.read_event()
+            if event == 'b':
+                return
 
-            while True:
-                event = ui.read_event(reader)
-                if event == 'b':
-                    return
+            if isinstance(event, tuple) and event[0] == 'card':
+                ui.buzzer.card_tap()
+                card = event[1]
+                break
 
-                if isinstance(event, tuple) and event[0] == 'card':
-                    play_sound(ui, 'card_tap')
-                    card = event[1]
-                    break
-        else:
-            index = 0
-
-            while True:
-                ui.show('Choose power-up', CARD_DECK[index][1],
-                        '1:Prev 2:Next card', 'N:Select B:Cancel')
-                key = ui.read()
-                if key == 'b':
-                    return
-
-                if key == 'n':
-                    card = CARD_DECK[index][0]
-                    break
-
-                if key in ('1', '2'):
-                    index = (index + (1 if key == '2' else -1)) % len(CARD_DECK)
-
-    kind = game.cards.get(card) if reader is not None else game.cards.get(card, card)
-    if kind not in CARD_NAMES or card in game.used_cards:
-        page(ui, 'Unknown / used card', 'Next to return')
+    kind = game.cards.get(card)
+    if kind not in CARD_NAMES:
+        page(ui, 'Unknown card', 'Next to return')
         return
 
     if player is None:
-        player = choose_player(ui, game, reader, 'Choose affected P')
+        player = choose_player(ui, game, 'Choose affected P')
         if player is None:
             return
 
@@ -436,7 +264,7 @@ def play_powerup(ui, game, player=None, card=None, reader=None):
 
     if kind == 'BUYOUT':
         recipient = choose_player(
-            ui, game, reader, 'Who gets the money?',
+            ui, game, 'Who gets the money?',
             exclude=player, allow_submitted=True
         )
         if recipient is None:
@@ -485,43 +313,15 @@ def play_powerup(ui, game, player=None, card=None, reader=None):
              'Minimum ${}'.format(game.minimum_bet(player.rfid)), 'Next to return')
 
 
-def extras(ui, game, player, reader=None):
-    """Run a player's review, power-up, and clear-all-bets menu
-
-    reader enables physical card input for power-ups; None uses simulation
-    Clear bets through Game.set_bet. Next or Back closes the menu
-    """
-    while True:
-        ui.show('P{} options'.format(player.id), '1:Review 2:Power-up',
-                '3:Clear all bets', 'N/B:Return')
-        key = ui.read()
-        if key in ('n', 'b'):
-            return
-
-        if key == '1':
-            lines = []
-            for team, amount in enumerate(player.bets):
-                lines.append('{} ${}'.format(config.TEAM_NAMES[team], amount))
-
-            page(ui, *lines)
-        elif key == '3':
-            for team in range(4):
-                game.set_bet(player.rfid, team, 0)
-        elif key == '2':
-            play_powerup(ui, game, player, reader=reader)
-
-
-def take_turn(ui, game, player, identified=False, reader=None):
+def take_turn(ui, game, player):
     """Run betting screens until this player successfully submits their turn
 
-    identified skips the pass-to-player screen after an RFID identification
-    reader enables power-up taps on the main betting screen. Allow editing
-    and extras, explain unmet restrictions, show leaked bets when required,
+    The player has already tapped their ID card
+    Allow editing, power-up taps, and bet review, then check the minimum
     and request confirmation before locking wagers through Game.submit_bets
     """
-    if not identified:
-        page(ui, 'Pass to Player {}'.format(player.id), 'Balance ${}'.format(player.balance),
-             '1-4 select team', 'Next to begin')
+
+    game.first_turn_started = True
 
     while not player.submitted:
         needed = game.amount_to_minimum(player.rfid)
@@ -532,28 +332,22 @@ def take_turn(ui, game, player, identified=False, reader=None):
             bet_line = 'Bet ${} - ready'.format(total)
 
         ui.show('P{}  Balance ${}'.format(player.id, player.balance),
-                bet_line, 'Choose a team (1-4)', 'Next:Done Back:Menu')
-        key = ui.read_event(reader) if reader is not None else ui.read()
+                bet_line, '1-4:Team Tap:Powerup', 'Next:Done Back:Bets')
+        key = ui.read_event()
         if isinstance(key, tuple) and key[0] == 'card':
-            play_sound(ui, 'card_tap')
-            play_powerup(ui, game, player, card=key[1], reader=reader)
+            ui.buzzer.card_tap()
+            play_powerup(ui, game, player=player, card=key[1])
             continue
 
         if key in ('1', '2', '3', '4'):
             edit_bet(ui, game, player, int(key)-1)
         elif key == 'b':
-            extras(ui, game, player, reader)
+            page(ui, *['{} ${}'.format(config.TEAM_NAMES[i], amount)
+                       for i, amount in enumerate(player.bets)])
         elif key == 'n':
-            teams_bet_on = 0
-            for amount in player.bets:
-                if amount > 0:
-                    teams_bet_on += 1
-
             if game.amount_to_minimum(player.rfid):
                 page(ui, 'Bet below minimum', 'Need ${} more'.format(game.amount_to_minimum(player.rfid)),
                      'Next to edit')
-            elif player.one_team_only and teams_bet_on > 1:
-                page(ui, 'ONE_TEAM active', 'Use only one team', 'B menu clears bets', 'Next to edit')
             else:
                 if player.betting_leak:
                     if page(ui, 'Betting Leak active', 'Show everyone bets',
@@ -570,21 +364,20 @@ def take_turn(ui, game, player, identified=False, reader=None):
                     game.submit_bets(player.rfid)
 
 
-def register_players(ui, game, reader=None):
+def register_players(ui, game):
     """Collect player registrations until Next with 2+ players or a full roster
 
-    With reader, accept unique player-card taps through Game.add_player
-    Without it, key '1' adds a simulated PLAYER1, PLAYER2, etc. Keep existing
+    Accept unique player-card taps through Game.add_player and keep existing
     registrations when revisiting the screen; six players finish immediately
     """
     message = ''
 
     while len(game.players) < 6:
         count = len(game.players)
-        ui.show('Tap card to join' if reader else '1: Add player',
+        ui.show('Tap card to join',
                 '{} players joined'.format(count), message,
                 'Next: Start game' if count >= 2 else 'Need 2 to start')
-        event = ui.read_event(reader)
+        event = ui.read_event()
 
         if event == 'n':
             if count >= 2:
@@ -592,39 +385,36 @@ def register_players(ui, game, reader=None):
 
             message = 'Need another player'
         elif isinstance(event, tuple) and event[0] == 'card':
-            play_sound(ui, 'card_tap')
+            ui.buzzer.card_tap()
             player = game.add_player(event[1])
             if player:
                 message = 'Player {} joined'.format(player.id)
             else:
                 message = 'Power-up, not ID' if event[1] in game.cards else 'Already joined'
-        elif event == '1' and reader is None:
-            player = game.add_player('PLAYER{}'.format(count + 1))
-            message = 'Player {} joined'.format(player.id)
         elif event == 'b':
-            message = 'Tap cards to join' if reader else '1 adds a player'
+            message = 'Tap cards to join'
 
 
-def identify_player(ui, game, reader):
+def identify_player(ui, game):
     """Wait for a living, unsubmitted player's card and return that Player
 
-    reader is required. Reject unknown IDs, eliminated players, and repeat
+    Reject unknown IDs, eliminated players, and repeat
     turns. Registered power-up taps open the power-up flow before resuming
     identification. Return None on Back so the caller can navigate away
     """
     while True:
         ui.show('Ready for next turn', 'Tap card, then lift', '',
                 'Back: Add players' if game.can_reopen_registration() else 'Back: View hints')
-        event = ui.read_event(reader)
+        event = ui.read_event()
         if event == 'b':
             return None
 
         if not isinstance(event, tuple) or event[0] != 'card':
             continue
 
-        play_sound(ui, 'card_tap')
+        ui.buzzer.card_tap()
         if event[1] in game.cards:
-            play_powerup(ui, game, card=event[1], reader=reader)
+            play_powerup(ui, game, card=event[1])
             continue
 
         player = game.get_player(event[1])
@@ -641,14 +431,14 @@ def identify_player(ui, game, reader):
         page(ui, message, 'Next to try again')
 
 
-def setup_game(ui, game, reader):
+def setup_game(ui, game):
     """Run registration and show the team list until Next accepts the roster
 
     Back from the team list reopens registration with all joined players
-    retained. reader may be None for simulated player registration
+    retained and the reader accepts additional player cards
     """
     while True:
-        register_players(ui, game, reader)
+        register_players(ui, game)
         if page(ui, *['{}: {}'.format(i+1, name)
                       for i, name in enumerate(config.TEAM_NAMES)]) == 'n':
             return
@@ -717,7 +507,7 @@ def show_results(ui, game):
     while index < len(screens):
         sound = None
         if not revealed:
-            sound = 'market_reveal'
+            sound = ui.buzzer.market_reveal
 
         key = page(ui, *screens[index], sound=sound)
         revealed = True
@@ -727,24 +517,20 @@ def show_results(ui, game):
             index += 1
 
 
-def run_game(ui, reader=None):
+def run_game(ui):
     """Play one complete game and return the finished Game object
 
-    ui supplies screen/input methods; reader optionally enables physical
-    registration and turns in card-tap order. Without it, use simulated IDs
-    and registration-order turns. Handle setup, hints, betting, settlement,
+    ui supplies the LCD, controls, buzzer, and physical card taps
+    Take turns in card-tap order and handle setup, hints, betting, settlement,
     and results until at most one player survives, then show the winner
-    Raise ValueError if config.BET_STEP is not a positive integer
     """
-    # Play until there is one player left or everyone is out
-    if type(config.BET_STEP) is not int or config.BET_STEP <= 0:
-        raise ValueError('config.BET_STEP must be a positive whole number')
-
+    # Create new Game object
     game = Game()
 
-    while game.phase != 'GAME_OVER':
+    while game.phase != 'GAME_OVER': # While game is still active, continue to run the game loop
+        
         if game.phase == 'SETUP':
-            setup_game(ui, game, reader)
+            setup_game(ui, game)
 
         # Preserve the first scenario when navigating back to registration
         event = None
@@ -757,21 +543,17 @@ def run_game(ui, reader=None):
 
         game.begin_betting()
 
-        if reader is not None:
-            while not game.all_bets_submitted():
-                player = identify_player(ui, game, reader)
+        while not game.all_bets_submitted():
+            player = identify_player(ui, game)
 
-                if player is None:
-                    if game.reopen_registration():
-                        break
+            if player is None:
+                if game.reopen_registration():
+                    break
 
-                    page(ui, *game.current_hint_lines())
-                    continue
+                page(ui, *game.current_hint_lines())
+                continue
 
-                take_turn(ui, game, player, identified=True, reader=reader)
-        else:
-            for player in game.active_players():
-                take_turn(ui, game, player)
+            take_turn(ui, game, player)
 
         if game.phase == 'SETUP':
             continue
@@ -786,51 +568,35 @@ def run_game(ui, reader=None):
 
 
 def main():
-    """Start the configured PC/Pico interface and offer replay after each game
+    """Start the Pico hardware and offer replay after each game
 
-    Enable panel, RFID, and buzzer hardware only on MicroPython and when their
-    config flags are set. Handle KeyboardInterrupt/EOFError during play with
-    a stop message, and close any initialized buzzer when leaving the loop
-    Hardware setup errors propagate to the caller
+    Initialize the LCD, buttons, RFID reader, encoder, and buzzer
     """
-    import sys
+    # Import code to run buzzer and rfid reader
+    from rfid import RC522
+    from buzzer import Buzzer
 
-    on_pico = sys.implementation.name == 'micropython'
-    if config.USE_PANEL and on_pico:
-        ui = Panel()
-    else:
-        ui = Console()
+    ui = Panel(RC522())
+    ui.buzzer = Buzzer()
 
-    reader = None
-    if config.USE_RFID and on_pico:
-        from rfid import RC522
-
-        reader = RC522()
-
-    ui.card_reader = reader
-    ui.buzzer = None
-
+    # This try block lets me stop the game from the console using Ctrl+C, which was useful for testing and debugging
     try:
-        if config.USE_BUZZER and on_pico:
-            from buzzer import Buzzer
-
-            ui.buzzer = Buzzer()
-
         while True:
-            run_game(ui, reader)
+            run_game(ui) # Run the game
+
+            # After completing a game, ask the user if they want to play again or exit
             ui.show('Play again?', 'N:New game B:Exit')
             key = ui.read()
-            while key not in ('n', 'b'):
+            while key not in ('n', 'b'): # Continually read input until the user presses next or back
                 key = ui.read()
 
-            if key == 'b':
+            if key == 'b': # If the user presses back, exit the game until next power on
                 ui.show('Game finished')
                 return
-    except (KeyboardInterrupt, EOFError):
+    except KeyboardInterrupt: # Interupt to stop the game from the console
         ui.show('Game stopped')
     finally:
-        if ui.buzzer is not None:
-            ui.buzzer.close()
+        ui.buzzer.close()
 
 
 if __name__ == '__main__':

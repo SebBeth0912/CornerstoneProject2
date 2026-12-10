@@ -1,4 +1,4 @@
-"""Start the game on a computer or MicroPython Pico."""
+"""Start the game on the MicroPython Pico"""
 
 from interface import main
 
